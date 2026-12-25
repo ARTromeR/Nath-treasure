@@ -19,8 +19,8 @@ Solo tienes que editar las cuatro lineas de abajo.
 
 
 # ------------------------- PERSONALIZA AQUI ---------------------------------
-RECIPIENT_NAME = "for you"                        # texto de la tarjeta colgante
-OPENING_TEXT = "Real flowers die. These don't."   # linea tras alejarse la camara
+RECIPIENT_NAME = "my nath"                        # texto de la tarjeta colgante
+OPENING_TEXT = "Real flowers die. I will die for you."  # linea tras alejarse la camara
 CLOSING_TEXT = "Yours, forever."                  # linea que se escribe al final
 ACCENT_THEME = "pink"                             # "pink", "red" o "white"
 # ----------------------------------------------------------------------------

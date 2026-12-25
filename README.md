@@ -9,7 +9,8 @@ Sitio estático en WebGL2, sin dependencias ni compilación. Vercel publica `pub
 - Textos y color: `public/config.js`.
 - También por URL: `/?para=Ana&inicio=Hola&cierre=Siempre+tuyo.&tema=red` (`tema`: `pink`, `red` o `white`).
 - `?t=12` congela la animación en ese segundo.
-- Se arrastra para girar el ramo. Con "reducir movimiento" activo se muestra el ramo terminado.
+- Al tocar el corazón empiezan la animación y "Die For You" (reproductor oficial de YouTube, invisible: `public/music.js`). Los navegadores no permiten sonido sin ese toque. La canción y el segundo de inicio están en `config.js`.
+- Se arrastra para girar el ramo 360°, también durante la animación. Con "reducir movimiento" activo se muestra el ramo terminado.
 
 Probar en local: `python3 -m http.server -d public 8000`
 

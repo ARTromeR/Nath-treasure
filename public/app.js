@@ -1,4 +1,5 @@
 import * as cfg from "./config.js";
+import { createSong } from "./music.js";
 import { STRIDE, CHARS, THEMES, lily, petal, paper, greens, ribbon, rng } from "./geometry.js";
 
 const $ = id => document.getElementById(id);
@@ -31,14 +32,16 @@ const BUDS = [ // capullos sin abrir
 const TYPE_AT = 11, TYPE_CPS = 9, TYPED = TYPE_AT + CLOSING.length / TYPE_CPS;
 
 // ---------- textos ----------
-$("open").textContent = OPENING;
+for (const s of OPENING.match(/[^.]+\.*|\.+/g) ?? []) { // si no cabe en una línea, se parte entre frases
+  const e = document.createElement("span"); e.style.display = "inline-block"; e.textContent = s.trim(); $("open").append(e, " ");
+}
 $("name").textContent = NAME;
 $("name").style.fontSize = min(19, 128 / (max(1, [...NAME].length) * .68)) + "px";
 
 // ---------- WebGL ----------
 const canvas = $("c");
 const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
-if (!gl) { $("open").style.cssText = "opacity:1;top:45%"; $("typed").textContent = CLOSING; $("close").style.top = "52%"; throw new Error("WebGL2 no disponible"); }
+if (!gl) { $("open").style.cssText = "opacity:1;top:45%"; $("typed").textContent = CLOSING; $("close").style.top = "52%"; $("gate").remove(); throw new Error("WebGL2 no disponible"); }
 
 function program(vs, fs) {
   const p = gl.createProgram();
@@ -134,14 +137,14 @@ function resize() {
 const rotX = a => [1, 0, 0, 0, cos(a), sin(a), 0, -sin(a), cos(a)], rotY = a => [cos(a), 0, -sin(a), 0, 1, 0, sin(a), 0, cos(a)], rotZ = a => [cos(a), sin(a), 0, -sin(a), cos(a), 0, 0, 0, 1];
 const mul = (A, B) => { const o = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o.push(A[r] * B[c * 3] + A[r + 3] * B[c * 3 + 1] + A[r + 6] * B[c * 3 + 2]); return o; };
 const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1], F = 1 / tan(.26);
-const drag = { yaw: 0, pitch: 0, ty: 0, tp: 0, on: false, x: 0, y: 0 };
+const drag = { yaw: 0, pitch: 0, ty: 0, tp: 0, vy: 0, on: false, x: 0, y: 0 };
 canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); Object.assign(drag, { on: true, x: e.clientX, y: e.clientY }); });
 canvas.addEventListener("pointermove", e => {
   if (!drag.on) return;
-  drag.ty = max(-.75, min(.75, drag.ty + (e.clientX - drag.x) * .006)); drag.tp = max(-.22, min(.4, drag.tp + (e.clientY - drag.y) * .004));
+  const dx = (e.clientX - drag.x) * .008; drag.ty += dx; drag.vy = lerp(drag.vy, dx, .5); drag.tp = max(-.22, min(.4, drag.tp + (e.clientY - drag.y) * .004));
   drag.x = e.clientX; drag.y = e.clientY;
 });
-for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, () => { drag.on = false; });
+for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, () => { drag.on = false; song?.retry(); });
 
 let cam;
 function camera(t) {
@@ -234,7 +237,7 @@ function overlay(t) {
 
   const a = ease(ramp(t, 3.7, 4.5)), k = project([.12, -.15, 1.0]), e = project([1.62, -1.62, 1.1]);
   const tag = $("tag"), z = e[2] / 85, sw = CALM ? 0 : sin(t * 1.5) * 2.2 + (1 - out(ramp(t, 3.7, 6))) * 22 * sin(t * 5);
-  tag.style.opacity = a;
+  tag.style.opacity = a * ease(clamp(cam.V[8] * 2.5 + .3)); // se oculta al ver el ramo por detrás
   $("card").setAttribute("transform", `translate(${e[0]} ${e[1]}) rotate(${25 + sw}) scale(${z})`);
   $("string").setAttribute("d", `M${k[0]} ${k[1]}Q${lerp(k[0], e[0], .4)} ${lerp(k[1], e[1], .62)} ${e[0]} ${e[1]}`);
 }
@@ -249,18 +252,27 @@ function adapt(now) {
   if (slow / count > 28 && quality > .5) quality = max(.5, quality * .8);
   slow = count = 0;
 }
-let t0 = null;
+let t0 = null, started = FROZEN !== null, song = null;
+function begin() {
+  if (started) return;
+  started = true; t0 = null; $("gate").classList.add("gone"); song.hide();
+}
+if (started) $("gate").remove();
+else {
+  song = createSong({ box: $("music"), mount: "player", ids: cfg.SONG_IDS, start: cfg.SONG_START, onTouched: begin });
+  $("start").addEventListener("click", () => { song.play(); begin(); });
+}
 const END = TYPED + 2;
 function frame(now) {
   t0 ??= now;
-  const t = FROZEN ?? (now - t0) / 1000 + (CALM ? END : 0);
+  const t = FROZEN ?? (started ? (now - t0) / 1000 : 0) + (CALM ? END : 0);
   adapt(now); resize();
-  if (!drag.on) { drag.ty *= .985; drag.tp *= .985; }
+  if (!drag.on) { drag.ty += drag.vy; drag.vy *= .95; drag.tp *= .985; } // gira 360° y sigue por inercia
   drag.yaw += (drag.ty - drag.yaw) * .12; drag.pitch += (drag.tp - drag.pitch) * .12;
   camera(t); render(t); overlay(t);
   requestAnimationFrame(frame);
 }
-$("replay").addEventListener("click", () => { t0 = null; });
+$("replay").addEventListener("click", () => { t0 = null; song?.restart(); });
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", () => location.reload());
 requestAnimationFrame(frame);
