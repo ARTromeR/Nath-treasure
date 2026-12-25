@@ -109,7 +109,7 @@ const atlas = gl.createTexture();
 const G = { lily: upload(lily(THEME)), petal: upload(petal(THEME)), paper: upload(paper()), greens: upload(greens(FLOWERS)), ribbon: upload(ribbon()) };
 
 // ---------- destinos de render ----------
-let W, H, DPR, main, half, quarter;
+let W, H, DPR, quality = 1, main, half, quarter;
 function target(w, h, depth) {
   const t = gl.createTexture(), f = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -120,8 +120,8 @@ function target(w, h, depth) {
   return { t, f, w, h, free() { gl.deleteTexture(t); gl.deleteFramebuffer(f); if (d) gl.deleteRenderbuffer(d); } };
 }
 function resize() {
-  DPR = min(devicePixelRatio || 1, 2);
-  const w = max(1, Math.round(innerWidth * DPR)), h = max(1, Math.round(innerHeight * DPR));
+  DPR = min(devicePixelRatio || 1, 2) * quality;
+  const w = max(1, Math.round(canvas.clientWidth * DPR)), h = max(1, Math.round(canvas.clientHeight * DPR));
   if (w === W && h === H) return;
   W = canvas.width = w; H = canvas.height = h;
   for (const x of [main, ...(half ?? []), ...(quarter ?? [])]) x?.free();
@@ -145,7 +145,7 @@ for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, () =>
 
 let cam;
 function camera(t) {
-  const asp = W / H, D = max(6.9, 4.8 / asp) * F; // encuadre: alto 13.8 o ancho 9.3
+  const asp = W / H, D = max(canvas.clientHeight < 480 ? 7.7 : 6.9, 4.8 / asp) * F; // encuadre: alto 13.8 o ancho 9.3
   const z = ease(ramp(t, .7, 3.4)), near = max(2.0, 2.05 / asp) * F;
   const calm = CALM || FROZEN !== null ? 0 : 1;
   const yaw = drag.yaw + calm * .09 * sin(t * .45) * z, pitch = .20 + .16 * (1 - z) + drag.pitch;
@@ -225,7 +225,7 @@ function overlay(t) {
   const o = $("open"), c = $("close");
   o.style.opacity = ease(ramp(t, 3.2, 4)) * (1 - ease(ramp(t, 7.4, 8.4)));
   o.style.transform = `translateY(${max(12, ty)}px) translateY(-50%)`;
-  c.style.transform = `translateY(${min(innerHeight - 44, by)}px)`;
+  c.style.transform = `translateY(${min(canvas.clientHeight - c.offsetHeight - 6, by)}px)`;
   const n = Math.floor(clamp((t - TYPE_AT) / (TYPED - TYPE_AT || 1)) * [...CLOSING].length + 1e-6), done = t >= TYPED + .25;
   const s = [...CLOSING].slice(0, n).join(""); if ($("typed").textContent !== s) $("typed").textContent = s;
   $("caret").hidden = t < TYPE_AT - .4 || done; $("heart").toggleAttribute("hidden", !done);
@@ -239,12 +239,22 @@ function overlay(t) {
   $("string").setAttribute("d", `M${k[0]} ${k[1]}Q${lerp(k[0], e[0], .4)} ${lerp(k[1], e[1], .62)} ${e[0]} ${e[1]}`);
 }
 
+// Si el equipo no llega a ~35 cuadros por segundo, baja la resolución por pasos.
+let last = 0, slow = 0, count = 0;
+function adapt(now) {
+  const dt = now - last; last = now;
+  if (dt > 400) return; // pestaña en segundo plano
+  slow += dt;
+  if (++count < 40) return;
+  if (slow / count > 28 && quality > .5) quality = max(.5, quality * .8);
+  slow = count = 0;
+}
 let t0 = null;
 const END = TYPED + 2;
 function frame(now) {
   t0 ??= now;
   const t = FROZEN ?? (now - t0) / 1000 + (CALM ? END : 0);
-  resize();
+  adapt(now); resize();
   if (!drag.on) { drag.ty *= .985; drag.tp *= .985; }
   drag.yaw += (drag.ty - drag.yaw) * .12; drag.pitch += (drag.tp - drag.pitch) * .12;
   camera(t); render(t); overlay(t);
