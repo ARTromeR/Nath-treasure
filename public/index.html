@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Pink Bouquet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6'%3E%3Cpath fill='%23ff2a7a' d='M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+body{font-family:ui-monospace,"SF Mono",Menlo,"DejaVu Sans Mono",Consolas,monospace;color:#f4e9ee}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.line{position:fixed;left:0;top:0;width:100%;padding:0 20px;margin:0;text-align:center;pointer-events:none;
+ font-size:clamp(14px,2.1vh,21px);line-height:1.4;letter-spacing:.06em;text-shadow:0 0 14px #0009}
+#open{opacity:0}
+#caret{display:inline-block;width:2px;height:1.1em;vertical-align:-.18em;background:currentColor;margin-left:2px}
+#heart{display:inline-block;width:.85em;height:.73em;margin-left:.35em;vertical-align:-.02em;fill:#ff2a55;filter:drop-shadow(0 0 5px #ff2a55aa)}
+#tag{position:fixed;left:0;top:0;overflow:visible;pointer-events:none;opacity:0}
+#replay{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
+ width:44px;height:44px;border:0;border-radius:8px;background:none;color:#f4e9ee;opacity:0;visibility:hidden;transition:opacity .8s,visibility .8s;cursor:pointer}
+#replay.on{opacity:.55;visibility:visible}
+#replay:hover,#replay:focus-visible{opacity:1}
+#replay:focus-visible{outline:2px solid #ff8fc0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Ramo de lirios brillantes hechas de letras, con lazo y tarjeta"></canvas>
+<svg id="tag" width="1" height="1" aria-hidden="true">
+ <path id="string" fill="none" stroke="#f1e8ec" stroke-width="1.4"/>
+ <g id="card">
+  <rect x="-13" y="-31" width="178" height="62" rx="9" fill="#0d080b" stroke="#f6eef1" stroke-width="2.6"/>
+  <rect x="-8" y="-26" width="168" height="52" rx="6" fill="none" stroke="#f6eef1" stroke-width="1"/>
+  <circle r="4.6" fill="#000" stroke="#f6eef1" stroke-width="1.6"/>
+  <text id="name" x="84" y="0" fill="#f6eef1" text-anchor="middle" dominant-baseline="central" letter-spacing="1"></text>
+ </g>
+</svg>
+<p class="line" id="open"></p>
+<p class="line" id="close"><span id="typed"></span><span id="caret" hidden></span><svg id="heart" viewBox="0 0 7 6" shape-rendering="crispEdges" hidden><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg></p>
+<button id="replay" aria-label="Repetir la animación"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5"/></svg></button>
+<script type="module" src="app.js"></script>
+</body>
+</html>
