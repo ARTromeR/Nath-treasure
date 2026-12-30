@@ -66,7 +66,7 @@ void main(){
   vec3 q = uV*(w-uC); q.z -= uD;
   float z = -q.z, zz = uSolid ? z : z-.05;
   gl_Position = vec4(q.x*uF/uAsp, q.y*uF, (zz*1.0040-.4008)/zz*z, z);
-  gl_PointSize = clamp(uGlyph*uPx/z, 1.5, 90.);
+  gl_PointSize = clamp(uGlyph*uPx/z, 1.5, 160.);
   vC = col; vG = meta.x; vA = smoothstep(0.,.25,k);
 }`;
 const scene = program(VS, `
@@ -137,22 +137,72 @@ function resize() {
 const rotX = a => [1, 0, 0, 0, cos(a), sin(a), 0, -sin(a), cos(a)], rotY = a => [cos(a), 0, -sin(a), 0, 1, 0, sin(a), 0, cos(a)], rotZ = a => [cos(a), sin(a), 0, -sin(a), cos(a), 0, 0, 0, 1];
 const mul = (A, B) => { const o = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o.push(A[r] * B[c * 3] + A[r + 3] * B[c * 3 + 1] + A[r + 6] * B[c * 3 + 2]); return o; };
 const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1], F = 1 / tan(.26);
-const drag = { yaw: 0, pitch: 0, ty: 0, tp: 0, vy: 0, on: false, x: 0, y: 0 };
-canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); Object.assign(drag, { on: true, x: e.clientX, y: e.clientY }); });
-canvas.addEventListener("pointermove", e => {
-  if (!drag.on) return;
-  const dx = (e.clientX - drag.x) * .008; drag.ty += dx; drag.vy = lerp(drag.vy, dx, .5); drag.tp = max(-.22, min(.4, drag.tp + (e.clientY - drag.y) * .004));
-  drag.x = e.clientX; drag.y = e.clientY;
-});
-for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, () => { drag.on = false; song?.retry(); });
+const drag = { yaw: 0, pitch: 0, ty: 0, tp: 0, vy: 0, on: false };
+// Zoom: z es el aumento y x, y el desplazamiento; t* son los valores a los que se acerca con suavidad.
+const zoom = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }, MAX_ZOOM = 4;
+function pan(x, y) { // cuanto más cerca, más se puede desplazar; en 1x vuelve al centro
+  const k = 1 - 1 / zoom.tz;
+  zoom.tx = max(-5 * k, min(5 * k, x)); zoom.ty = max(-7 * k, min(7 * k, y));
+}
+const unit = () => 2 * cam.base / zoom.tz / F / canvas.clientHeight; // unidades de la escena por píxel
+function zoomAt(z, x, y) { // mantiene fijo el punto que está bajo los dedos o el cursor
+  const dx = x - canvas.clientWidth / 2, dy = canvas.clientHeight / 2 - y, before = unit();
+  zoom.tz = max(1, min(MAX_ZOOM, z));
+  const d = before - unit(); pan(zoom.tx + dx * d, zoom.ty + dy * d);
+}
 
-let cam;
+const touches = new Map();
+let tap = null;
+const pinch = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  drag.on = true; drag.vy = 0;
+  if (touches.size > 1) { tap = null; return; }
+  const near = tap && e.timeStamp - tap.t < 320 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+  if (near) { zoomAt(zoom.tz > 1.2 ? 1 : 2.4, e.clientX, e.clientY); tap = null; } // doble toque
+  else tap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener("pointermove", e => {
+  const p = touches.get(e.pointerId); if (!p) return;
+  if (touches.size === 2) {
+    const a = pinch(); p.x = e.clientX; p.y = e.clientY; const b = pinch();
+    pan(zoom.tx - (b.x - a.x) * unit(), zoom.ty + (b.y - a.y) * unit());
+    zoomAt(zoom.tz * b.d / a.d, b.x, b.y);
+    return;
+  }
+  const mx = e.clientX - p.x, my = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (touches.size > 2) return;
+  const dx = mx * .008 / zoom.tz; drag.ty += dx; drag.vy = lerp(drag.vy, dx, .5);
+  if (zoom.tz > 1.05) pan(zoom.tx, zoom.ty + my * unit()); // de cerca, arriba y abajo recorre el ramo
+  else drag.tp = max(-.22, min(.4, drag.tp + my * .004));
+});
+for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, e => {
+  touches.delete(e.pointerId); drag.on = touches.size > 0;
+  if (!drag.on) song?.retry();
+});
+canvas.addEventListener("wheel", e => { // el gesto de pellizco del trackpad llega como ctrl + rueda
+  e.preventDefault();
+  const px = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  zoomAt(zoom.tz * Math.exp(-max(-120, min(120, px)) * (e.ctrlKey ? .01 : .0018)), e.clientX, e.clientY);
+}, { passive: false });
+let gesture = 1; // pellizco del trackpad en Safari de Mac
+document.addEventListener("gesturestart", e => { e.preventDefault(); gesture = zoom.tz; });
+document.addEventListener("gesturechange", e => { e.preventDefault(); if (!touches.size) zoomAt(gesture * e.scale, e.clientX, e.clientY); });
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = { "+": 1.25, "=": 1.25, "-": .8, "0": 0 }[e.key];
+  if (k !== undefined) zoomAt(k ? zoom.tz * k : 1, canvas.clientWidth / 2, canvas.clientHeight / 2);
+});
+
+let cam = { base: 1 };
 function camera(t) {
   const asp = W / H, D = max(canvas.clientHeight < 480 ? 7.7 : 6.9, 4.8 / asp) * F; // encuadre: alto 13.8 o ancho 9.3
   const z = ease(ramp(t, .7, 3.4)), near = max(2.0, 2.05 / asp) * F;
   const calm = CALM || FROZEN !== null ? 0 : 1;
   const yaw = drag.yaw + calm * .09 * sin(t * .45) * z, pitch = .20 + .16 * (1 - z) + drag.pitch;
-  cam = { asp, D: near * pow(D / near, z), C: [0, lerp(4.15, 2.15, z), lerp(1.0, 0, z)], V: mul(rotX(pitch), rotY(yaw)) };
+  const V = mul(rotX(pitch), rotY(yaw)), base = near * pow(D / near, z), C = [0, lerp(4.15, 2.15, z), lerp(1.0, 0, z)];
+  for (const k of ["z", "x", "y"]) zoom[k] += (zoom["t" + k] - zoom[k]) * .22;
+  cam = { asp, V, base, D: base / zoom.z, C: C.map((c, i) => c + V[i * 3] * zoom.x + V[i * 3 + 1] * zoom.y) };
 }
 function project([x, y, z]) {
   const { V, C, D, asp } = cam, a = [x - C[0], y - C[1], z - C[2]], r = i => V[i] * a[0] + V[i + 3] * a[1] + V[i + 6] * a[2], d = D - r(2);
@@ -272,7 +322,7 @@ function frame(now) {
   camera(t); render(t); overlay(t);
   requestAnimationFrame(frame);
 }
-$("replay").addEventListener("click", () => { t0 = null; song?.restart(); });
+$("replay").addEventListener("click", () => { t0 = null; zoom.tz = 1; zoom.tx = zoom.ty = 0; song?.restart(); });
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", () => location.reload());
 requestAnimationFrame(frame);
