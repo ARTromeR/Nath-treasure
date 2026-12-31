@@ -98,6 +98,26 @@ export function petal(T) { // pétalo suelto que cae
 
 const scatter = (p, R, s) => [p[0] + (R() - .5) * s, p[1] + (R() - .5) * s, p[2] + (R() - .5) * s];
 
+// Puntos de destino de la carta: un corazón y el título, en rejilla. Devuelve [x, y, z, brillo] por punto.
+export function letterPoints(lines) {
+  const out = [], K = 40, W = 8.2, H = 6.4, c = document.createElement("canvas"); c.width = W * K; c.height = H * K;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  const font = s => { g.font = `800 ${s}px ui-rounded,"Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif`; };
+  font(100);
+  const size = min(...lines.map(l => 100 * (W - .3) * K / g.measureText(l).width), 2.05 * K); font(size);
+  lines.forEach((l, i) => g.fillText(l, c.width / 2, (3.75 + i * 1.95) * K));
+  const px = g.getImageData(0, 0, c.width, c.height).data, step = .068;
+  for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
+    const X = x - W / 2, hx = X / 1.05, hy = (1.05 - y) / 1.0 + .1; // corazón arriba
+    const heart = pow(hx * hx + hy * hy - .62, 3) - hx * hx * hy * hy * hy < 0;
+    if (!heart && px[(floor(y * K) * c.width + floor(x * K)) * 4 + 3] < 110) continue;
+    const tone = heart ? .12 + .25 * clamp(hy) : lerp(.95, .30, clamp((y - 2.2) / 3.8));
+    out.push([X, 7.9 - y, .9, tone], [X, 7.9 - y, .62, -1]); // cara y fondo, para que tenga volumen al girar
+  }
+  return out;
+}
+
 export const paperRadius = y => y < 0 ? .62 + .10 * -y : .62 + 2.75 * pow(clamp(y / 5.2), .78) - .25 * pow(clamp((y - 4.2) / 2.6), 2);
 
 export function paper() {

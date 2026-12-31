@@ -1,6 +1,6 @@
 import * as cfg from "./config.js";
 import { createSong } from "./music.js";
-import { STRIDE, CHARS, THEMES, lily, petal, paper, greens, ribbon, rng } from "./geometry.js";
+import { STRIDE, CHARS, THEMES, lily, petal, paper, greens, ribbon, letterPoints, rng } from "./geometry.js";
 
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -58,16 +58,30 @@ function program(vs, fs) {
 const VS = `
 layout(location=0) in vec3 a; layout(location=1) in vec3 b; layout(location=2) in vec3 col; layout(location=3) in vec2 meta;
 uniform mat3 uR, uV; uniform vec3 uT, uC; uniform float uS, uD, uF, uAsp, uPx, uB, uW, uTime, uGlyph; uniform bool uSolid;
+uniform highp sampler2D uTgt; uniform float uMorph; uniform int uOff, uTotal, uN; uniform vec3 uC1, uC2;
 out vec3 vC; flat out float vG; out float vA;
 void main(){
   float k = clamp((uB*(1.+uW)-meta.y)/uW,0.,1.); k = 1.-pow(1.-k,3.);
   vec3 w = uR*(mix(a,b,k)*uS)+uT;
   w.x += .012*sin(uTime*1.1+w.y*1.3)*max(w.y,0.); w.z += .008*sin(uTime*.9+w.x)*max(w.y,0.);
+  float size = uGlyph, fade = 1.; vec3 c = col;
+  if (uMorph > 0.) { // cada letra vuela a su lugar en la carta; las que sobran se desvanecen
+    int id = int((uint(uOff+gl_VertexID)*7919u) % uint(uTotal));
+    float r = fract(float(id)*.61803), r2 = fract(float(id)*.7548), m = smoothstep(0.,1.,clamp(uMorph*1.7-r*.7,0.,1.));
+    bool used = id < uN; vec4 T = texelFetch(uTgt, ivec2(id%128, id/128), 0);
+    vec3 to = used ? T.xyz : vec3((r-.5)*11., r2*15.-5., (fract(r*7.3)-.5)*6.);
+    to.xy += .012*sin(uTime*1.3+to.yx*2.);
+    float a1 = 6.283*r2+uMorph*3., arc = sin(3.1416*m);
+    w = mix(w,to,m)+arc*vec3(cos(a1)*1.6,(r-.4)*2.2,sin(a1)*1.8);
+    size = mix(uGlyph,used?.092:.07,m);
+    c = mix(col, T.w < 0. ? uC1*.45 : mix(uC1,uC2,T.w), used ? m : 0.);
+    fade = used ? 1. : 1.-smoothstep(.35,1.,m);
+  }
   vec3 q = uV*(w-uC); q.z -= uD;
   float z = -q.z, zz = uSolid ? z : z-.05;
   gl_Position = vec4(q.x*uF/uAsp, q.y*uF, (zz*1.0040-.4008)/zz*z, z);
-  gl_PointSize = clamp(uGlyph*uPx/z, 1.5, 160.);
-  vC = col; vG = meta.x; vA = smoothstep(0.,.25,k);
+  gl_PointSize = clamp(size*uPx/z, 1.5, 160.);
+  vC = c; vG = meta.x; vA = smoothstep(0.,.25,k)*fade;
 }`;
 const scene = program(VS, `
 in vec3 vC; flat in float vG; in float vA; uniform sampler2D uTex; uniform bool uSolid; uniform float uGain, uSoft, uAlpha; out vec4 o;
@@ -110,6 +124,43 @@ const atlas = gl.createTexture();
 }
 
 const G = { lily: upload(lily(THEME)), petal: upload(petal(THEME)), paper: upload(paper()), greens: upload(greens(FLOWERS)), ribbon: upload(ribbon()) };
+
+// Las letras del ramo se numeran seguidas (7 lirios, capullos, verdes, lazo y papel) para repartirlas en la carta.
+const LILIES = FLOWERS.length + BUDS.length, OFF = { greens: G.lily.n * LILIES };
+OFF.ribbon = OFF.greens + G.greens.n; OFF.paper = OFF.ribbon + G.ribbon.n;
+const TOTAL = OFF.paper + G.paper.n, spots = letterPoints(cfg.LETTER_TITLE);
+{
+  const rows = Math.ceil(TOTAL / 128), d = new Float32Array(rows * 128 * 4); d.set(spots.slice(0, TOTAL).flat());
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 128, rows, 0, gl.RGBA, gl.FLOAT, d);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE0);
+}
+let wi = 0;
+for (const text of cfg.LETTER_TEXT) {
+  const p = document.createElement("p");
+  for (const w of text.split(" ")) { const s = document.createElement("span"); s.textContent = w; s.style.setProperty("--i", wi++); p.append(s, " "); }
+  $("letter").append(p);
+}
+$("hint").textContent = cfg.HOLD_HINT;
+
+// Mantener presionado: hold sube de 0 a 1; al llegar, cambia entre ramo y carta. morph anima el cambio.
+const HOLD_MS = 1100, READY_AT = 10.8; // antes de ese segundo aún no han abierto todas las flores
+const letter = { open: Q.has("carta"), morph: Q.has("carta") ? 1 : 0, hold: 0, press: null };
+function toggleLetter(open) {
+  letter.open = open; letter.press = null;
+  drag.vy = 0; drag.ty = Math.round(drag.ty / (2 * PI)) * 2 * PI; drag.tp = 0; // vuelve al frente
+  zoom.tz = 1; zoom.tx = zoom.ty = 0;
+}
+function updateLetter(t, dt) {
+  const held = letter.press && t > READY_AT ? performance.now() - letter.press.t : 0;
+  letter.hold += (clamp((held - 200) / (HOLD_MS - 200)) - letter.hold) * .3;
+  if (held > HOLD_MS) toggleLetter(!letter.open);
+  const step = CALM ? 1 : dt / 3.2;
+  letter.morph = letter.open ? min(1, letter.morph + step) : max(0, letter.morph - step);
+  $("letter").classList.toggle("on", letter.open && letter.morph > .85);
+  $("hint").classList.toggle("on", t > TYPED + 4 && !letter.open && !letter.morph && !letter.press);
+}
 
 // ---------- destinos de render ----------
 let W, H, DPR, quality = 1, main, half, quarter;
@@ -157,6 +208,7 @@ const pinch = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b
 canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   drag.on = true; drag.vy = 0;
+  letter.press = touches.size === 1 ? { t: performance.now(), x: e.clientX, y: e.clientY } : null;
   if (touches.size > 1) { tap = null; return; }
   const near = tap && e.timeStamp - tap.t < 320 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
   if (near) { zoomAt(zoom.tz > 1.2 ? 1 : 2.4, e.clientX, e.clientY); tap = null; } // doble toque
@@ -164,6 +216,7 @@ canvas.addEventListener("pointerdown", e => {
 });
 canvas.addEventListener("pointermove", e => {
   const p = touches.get(e.pointerId); if (!p) return;
+  if (letter.press && Math.hypot(e.clientX - letter.press.x, e.clientY - letter.press.y) > 14) letter.press = null;
   if (touches.size === 2) {
     const a = pinch(); p.x = e.clientX; p.y = e.clientY; const b = pinch();
     pan(zoom.tx - (b.x - a.x) * unit(), zoom.ty + (b.y - a.y) * unit());
@@ -177,9 +230,10 @@ canvas.addEventListener("pointermove", e => {
   else drag.tp = max(-.22, min(.4, drag.tp + my * .004));
 });
 for (const k of ["pointerup", "pointercancel"]) canvas.addEventListener(k, e => {
-  touches.delete(e.pointerId); drag.on = touches.size > 0;
+  letter.press = null; touches.delete(e.pointerId); drag.on = touches.size > 0;
   if (!drag.on) song?.retry();
 });
+canvas.addEventListener("contextmenu", e => e.preventDefault()); // Android lo abre al mantener presionado
 canvas.addEventListener("wheel", e => { // el gesto de pellizco del trackpad llega como ctrl + rueda
   e.preventDefault();
   const px = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
@@ -215,7 +269,7 @@ const R = rng(99), FALL = Array.from({ length: 34 }, (_, i) => ({ x: (R() - .5) 
 function draw(g, o, solid) {
   const u = scene.u;
   gl.uniformMatrix3fv(u.uR, false, o.R ?? I3); gl.uniform3fv(u.uT, o.T ?? [0, 0, 0]); gl.uniform1f(u.uS, o.S ?? 1);
-  gl.uniform1f(u.uB, o.B ?? 1); gl.uniform1f(u.uW, o.W ?? .35); gl.uniform1f(u.uGlyph, o.G ?? .13); gl.uniform1f(u.uGain, o.gain ?? 1); gl.uniform1f(u.uSoft, o.soft ? 1 : 0); gl.uniform1f(u.uAlpha, o.A ?? 1);
+  gl.uniform1f(u.uB, o.B ?? 1); gl.uniform1f(u.uW, o.W ?? .35); gl.uniform1f(u.uGlyph, o.G ?? .13); gl.uniform1f(u.uGain, o.gain ?? 1); gl.uniform1f(u.uSoft, o.soft ? 1 : 0); gl.uniform1f(u.uAlpha, o.A ?? 1); gl.uniform1f(u.uMorph, o.off === undefined ? 0 : letter.morph); gl.uniform1i(u.uOff, o.off ?? 0);
   gl.bindVertexArray(g.vao);
   if (solid) gl.drawElements(gl.TRIANGLES, g.ni, gl.UNSIGNED_INT, 0); else gl.drawArrays(gl.POINTS, 0, g.n);
 }
@@ -228,19 +282,19 @@ function pass(prog, dst, tex, set) {
 const emptyVAO = gl.createVertexArray();
 
 function render(t) {
-  const swell = ease(ramp(t, 10.2, 11.6)) * (1 - .55 * ease(ramp(t, 12.2, 14.2))) + (t > 14 && !CALM ? .10 * sin((t - 14) * 1.3) : 0);
-  const items = [];
+  const swell = ease(ramp(t, 10.2, 11.6)) * (1 - .55 * ease(ramp(t, 12.2, 14.2))) + (t > 14 && !CALM ? .10 * sin((t - 14) * 1.3) : 0) + .55 * letter.hold + .5 * sin(PI * letter.morph);
+  const items = [], shake = CALM ? 0 : letter.hold * .035;
   FLOWERS.forEach((f, i) => {
     const b = i ? out(ramp(t, f.at, f.at + 2)) : lerp(.35, 1, out(ramp(t, -.2, 1.8)));
     if (!b) return;
     const S = f.s * lerp(.25, 1, b);
-    items.push([G.lily, { R: mul(rotZ(f.lean), mul(rotX(f.tilt), rotY(f.spin + (1 - b) * .7))), T: [f.p[0], f.p[1] - .45 * f.s, f.p[2]], S, B: b / 2, W: 1, G: .050 * f.s, gain: 1 + .30 * swell, A: ramp(b, 0, .12) }]);
+    items.push([G.lily, { off: i * G.lily.n, R: mul(rotZ(f.lean), mul(rotX(f.tilt), rotY(f.spin + (1 - b) * .7))), T: [f.p[0] + shake * sin(t * 47 + i), f.p[1] - .45 * f.s + shake * sin(t * 53 + i * 2), f.p[2]], S, B: b / 2, W: 1, G: .050 * f.s, gain: 1 + .30 * swell, A: ramp(b, 0, .12) }]);
   });
   const bud = out(ramp(t, 2.2, 3.8));
-  if (bud) for (const f of BUDS) items.push([G.lily, { R: mul(rotZ(f.lean), rotX(f.tilt)), T: [f.p[0], f.p[1] - .9 * f.s, f.p[2]], S: f.s * bud, B: .02 + f.b, W: 1, G: .042 * f.s, gain: .8 + .2 * swell }]);
+  if (bud) BUDS.forEach((f, i) => items.push([G.lily, { off: (FLOWERS.length + i) * G.lily.n, R: mul(rotZ(f.lean), rotX(f.tilt)), T: [f.p[0], f.p[1] - .9 * f.s, f.p[2]], S: f.s * bud, B: .02 + f.b, W: 1, G: .042 * f.s, gain: .8 + .2 * swell }]));
   const g = ramp(t, 1.0, 2.9), p = ramp(t, 1.3, 3.3), r = ramp(t, 2.6, 4.3);
-  if (g) items.push([G.greens, { B: g, G: .10, gain: 1 + .15 * swell }]);
-  if (r) items.push([G.ribbon, { B: r, G: .098, W: .3, gain: .85 + .2 * swell }]);
+  if (g) items.push([G.greens, { off: OFF.greens, B: g, G: .10, gain: 1 + .15 * swell }]);
+  if (r) items.push([G.ribbon, { off: OFF.ribbon, B: r, G: .098, W: .3, gain: .85 + .2 * swell }]);
   const petals = FALL.map(q => {
     const y = 9.5 - ((t * q.v + q.o) % 16), sw = sin(t * q.k + q.p);
     return [G.petal, { R: mul(rotY(t * q.k * .7 + q.p), rotX(t * q.k + q.p)), T: [q.x + sw * .5, y, q.z], S: q.s, G: q.soft ? .26 : .045, soft: q.soft, gain: q.soft ? .6 : .85 }];
@@ -252,11 +306,12 @@ function render(t) {
   gl.useProgram(scene.p); gl.bindTexture(gl.TEXTURE_2D, atlas); const u = scene.u;
   gl.uniformMatrix3fv(u.uV, false, cam.V); gl.uniform3fv(u.uC, cam.C); gl.uniform1f(u.uD, cam.D); gl.uniform1f(u.uF, F); gl.uniform1f(u.uAsp, cam.asp);
   gl.uniform1f(u.uPx, F * H / 2); gl.uniform1f(u.uTime, CALM ? 0 : t);
+  gl.uniform1i(u.uTgt, 3); gl.uniform1i(u.uTotal, TOTAL); gl.uniform1i(u.uN, min(TOTAL, spots.length)); gl.uniform3fv(u.uC1, THEME.core); gl.uniform3fv(u.uC2, THEME.rim);
   gl.uniform1i(u.uSolid, 1);
-  for (const [m, o] of items) draw(m, o, true);
+  if (!letter.morph) for (const [m, o] of items) draw(m, o, true); // al volar ya no hay pétalos sólidos que tapen
   for (const [m, o] of petals) if (!o.soft) draw(m, o, true);
   gl.uniform1i(u.uSolid, 0); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  if (p) draw(G.paper, { B: p, G: .125, W: .4, A: .95, gain: 1 + .3 * swell });
+  if (p) draw(G.paper, { off: OFF.paper, B: p, G: .125, W: .4, A: .95, gain: 1 + .3 * swell });
   for (const [m, o] of items) draw(m, o);
   for (const [m, o] of petals) draw(m, o);
 
@@ -275,8 +330,10 @@ function render(t) {
 
 function overlay(t) {
   const [, ty] = project([0, 8.05, 0]), [, by] = project([0, -4.05, .8]);
-  const o = $("open"), c = $("close");
-  o.style.opacity = ease(ramp(t, 3.2, 4)) * (1 - ease(ramp(t, 7.4, 8.4)));
+  const o = $("open"), c = $("close"), bouquet = clamp(1 - letter.morph * 5), L = $("letter");
+  L.style.transform = `translate(-50%, ${min(project([0, 1.35, .9])[1], canvas.clientHeight - L.offsetHeight - 4)}px)`;
+  c.style.opacity = bouquet;
+  o.style.opacity = ease(ramp(t, 3.2, 4)) * (1 - ease(ramp(t, 7.4, 8.4))) * bouquet;
   o.style.transform = `translateY(${max(12, ty)}px) translateY(-50%)`;
   c.style.transform = `translateY(${min(canvas.clientHeight - c.offsetHeight - 6, by)}px)`;
   const n = Math.floor(clamp((t - TYPE_AT) / (TYPED - TYPE_AT || 1)) * [...CLOSING].length + 1e-6), done = t >= TYPED + .25;
@@ -287,7 +344,7 @@ function overlay(t) {
 
   const a = ease(ramp(t, 3.7, 4.5)), k = project([.12, -.15, 1.0]), e = project([1.62, -1.62, 1.1]);
   const tag = $("tag"), z = e[2] / 85, sw = CALM ? 0 : sin(t * 1.5) * 2.2 + (1 - out(ramp(t, 3.7, 6))) * 22 * sin(t * 5);
-  tag.style.opacity = a * ease(clamp(cam.V[8] * 2.5 + .3)); // se oculta al ver el ramo por detrás
+  tag.style.opacity = bouquet * a * ease(clamp(cam.V[8] * 2.5 + .3)); // se oculta al ver el ramo por detrás
   $("card").setAttribute("transform", `translate(${e[0]} ${e[1]}) rotate(${25 + sw}) scale(${z})`);
   $("string").setAttribute("d", `M${k[0]} ${k[1]}Q${lerp(k[0], e[0], .4)} ${lerp(k[1], e[1], .62)} ${e[0]} ${e[1]}`);
 }
@@ -313,16 +370,18 @@ else {
   $("start").addEventListener("click", () => { song.play(); begin(); });
 }
 const END = TYPED + 2;
+let prev = 0;
 function frame(now) {
   t0 ??= now;
   const t = FROZEN ?? (started ? (now - t0) / 1000 : 0) + (CALM ? END : 0);
   adapt(now); resize();
   if (!drag.on) { drag.ty += drag.vy; drag.vy *= .95; drag.tp *= .985; } // gira 360° y sigue por inercia
   drag.yaw += (drag.ty - drag.yaw) * .12; drag.pitch += (drag.tp - drag.pitch) * .12;
+  updateLetter(t, min(.1, (now - prev) / 1000)); prev = now;
   camera(t); render(t); overlay(t);
   requestAnimationFrame(frame);
 }
-$("replay").addEventListener("click", () => { t0 = null; zoom.tz = 1; zoom.tx = zoom.ty = 0; song?.restart(); });
+$("replay").addEventListener("click", () => { t0 = null; letter.open = false; letter.morph = 0; zoom.tz = 1; zoom.tx = zoom.ty = 0; song?.restart(); });
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", () => location.reload());
 requestAnimationFrame(frame);
