@@ -11,6 +11,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;height:100dvh;background:#000;overflow:hidden;overscroll-behavior:none}
 body{font-family:ui-monospace,"SF Mono",Menlo,"DejaVu Sans Mono",Consolas,monospace;color:#f4e9ee}
+body{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 .line{position:fixed;left:0;top:0;width:100%;padding:0 20px;margin:0;text-align:center;pointer-events:none;
@@ -24,6 +25,14 @@ canvas:active{cursor:grabbing}
 #replay.on{opacity:.55;visibility:visible}
 #replay:hover,#replay:focus-visible{opacity:1}
 #replay:focus-visible{outline:2px solid #ff8fc0}
+#letter{position:fixed;left:50%;top:0;width:min(600px,100%);padding:0 24px;pointer-events:none;text-align:center;
+ font-size:clamp(13px,2.05vh,19px);line-height:1.55;visibility:hidden}
+#letter p{margin:0 0 .8em;text-wrap:pretty}
+#letter span{opacity:0;transition:opacity .3s}
+#letter.on{visibility:visible}
+#letter.on span{opacity:1;transition:opacity .9s calc(var(--i)*85ms)}
+#hint{position:fixed;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));margin:0;text-align:center;pointer-events:none;font-size:12px;letter-spacing:.06em;opacity:0;transition:opacity 1.2s}
+#hint.on{opacity:.62}
 #gate{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;transition:opacity .9s,visibility .9s}
 #gate.gone{opacity:0;visibility:hidden}
 #start{width:150px;height:135px;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -52,6 +61,8 @@ canvas:active{cursor:grabbing}
 </svg>
 <p class="line" id="open"></p>
 <p class="line" id="close"><span id="typed"></span><span id="caret" hidden></span><svg id="heart" viewBox="0 0 7 6" shape-rendering="crispEdges" hidden><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg></p>
+<section id="letter" aria-live="polite"></section>
+<p id="hint"></p>
 <button id="replay" aria-label="Repetir la animación"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5"/></svg></button>
 <div id="gate"><button id="start" aria-label="Abrir el ramo con música"><svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg></button><p>toca el corazón</p></div>
 <div id="music" aria-hidden="true"><div id="player"></div></div>
